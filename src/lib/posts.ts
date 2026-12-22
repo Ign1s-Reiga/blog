@@ -156,3 +156,46 @@ export async function getSeriesMembers(db: DB, seriesId: number): Promise<Series
     .orderBy(asc(posts.seriesOrder));
   return members;
 }
+
+export interface SitemapEntry {
+  slug: string;
+  updatedAt: Date;
+}
+
+export interface SitemapEntries {
+  posts: SitemapEntry[];
+  series: SitemapEntry[];
+}
+
+/**
+ * Everything `/sitemap.xml` lists besides the fixed pages: every published
+ * post, newest first, and every series with at least one published part. A
+ * series has no modification time of its own, so it takes the latest
+ * `updatedAt` among its published parts; one with none is left out, since its
+ * page would only say that nothing is published yet.
+ */
+export async function listSitemapEntries(db: DB): Promise<SitemapEntries> {
+  const [postRows, seriesRows] = await Promise.all([
+    db
+      .select({ slug: posts.slug, updatedAt: posts.updatedAt, seriesId: posts.seriesId })
+      .from(posts)
+      .where(eq(posts.published, true))
+      .orderBy(desc(posts.publishedAt), desc(posts.id)),
+    db.select({ id: series.id, slug: series.slug }).from(series).orderBy(asc(series.id)),
+  ]);
+
+  const seriesUpdatedAt = new Map<number, Date>();
+  for (const post of postRows) {
+    if (post.seriesId === null) continue;
+    const latest = seriesUpdatedAt.get(post.seriesId);
+    if (!latest || post.updatedAt > latest) seriesUpdatedAt.set(post.seriesId, post.updatedAt);
+  }
+
+  return {
+    posts: postRows.map(({ slug, updatedAt }) => ({ slug, updatedAt })),
+    series: seriesRows.flatMap(({ id, slug }) => {
+      const updatedAt = seriesUpdatedAt.get(id);
+      return updatedAt ? [{ slug, updatedAt }] : [];
+    }),
+  };
+}
