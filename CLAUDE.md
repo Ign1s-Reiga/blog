@@ -62,7 +62,7 @@ This is a **Fresh 2 + Vite** blog running on Deno, server-rendered per request a
 
 - On workerd, Fresh exposes the worker `env` as `ctx.info`. Middleware in `src/main.ts` copies it to `ctx.state.env`, which is how routes reach the bindings (`getDB` in `src/lib/db.ts`, `getPostContent` in `src/lib/content.ts`). AsyncLocalStorage cannot be used for this — `src/server.ts` and the prebuilt Fresh server are separate bundles, so the store comes back empty.
 - `vite.config.ts` carries two required workarounds for `@fresh/plugin-vite` ↔ `@cloudflare/vite-plugin`: `scopeFreshPlugins()` keeps Fresh's server plugins out of the worker environment, and the `fresh-cloudflare-build-order` plugin forces a sequential `client → ssr → workers` build. The build fails without either.
-- Deploys run from `.github/workflows/deploy.yml` on push to `main`: install → `db:migrate --remote` → build → `wrangler deploy`, using the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets.
+- Deploys run from `.github/workflows/deploy.yml` on push to `main`, but only for a commit that a merged pull request produced (the `gate` job checks; a direct push does not ship, and `workflow_dispatch` deploys manually): install → `db:migrate --remote` → build → `wrangler deploy`, using the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets.
 - Schema changes go through drizzle-kit (`drizzle.config.ts`, schema in `src/lib/db-schema.ts`) and land as SQL files in `.drizzle/`.
 - Local D1/R2 state defaults to a `.wrangler/` directory beside the built config, which every build wipes; pass `--persist-to` (resolved from the CWD) when local data needs to survive rebuilds.
 

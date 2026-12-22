@@ -1,13 +1,12 @@
 name: Deploy to Cloudflare Workers
 
 on:
-  # Deploy only what arrives via a merged pull request — a direct push to main
-  # no longer ships. pull_request_target (not pull_request) because it runs in the
-  # base branch's context, so github.ref is refs/heads/main; a pull_request run is
-  # refs/pull/<n>/merge, which the production environment's branch policy refuses.
-  pull_request_target:
-    types:
-      - closed
+  # Deploy what lands on main through a merged pull request. This used to be
+  # `pull_request_target` (closed), but GitHub blocks that event by default on
+  # public repositories since 2026-12-02, so merges stopped deploying. A push run
+  # has github.ref == refs/heads/main, which the production environment's branch
+  # policy accepts; the `gate` job keeps a direct push to main from shipping.
+  push:
     branches:
       - main
   workflow_dispatch:
@@ -17,9 +16,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    # Only a commit that a merged pull request produced deploys (the squash or
+    # merge commit GitHub pushes to main); manual runs are always allowed.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      deploy: ${{ steps.check.outputs.deploy }}
+    steps:
+      - name: Check that the commit came from a merged pull request
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The commit → pull request association can lag the push by a moment.
+          merged=0
+          for attempt in 1 2 3; do
+            merged=$(gh api "repos/$REPOSITORY/commits/$COMMIT_SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length')
+            if [ "$merged" -gt 0 ]; then break; fi
+            sleep 10
+          done
+          if [ "$merged" -gt 0 ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$COMMIT_SHA did not come from a merged pull request; skipping the deploy."
+          fi
+
   deploy:
-    # A pull request closed without merging must not deploy.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.merged }}
+    needs: gate
+    if: ${{ needs.gate.outputs.deploy == 'true' }}
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -27,10 +62,6 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@v7
-        with:
-          # The commit the merge produced on main (the squash commit for squash
-          # merges); manual runs fall back to the dispatched ref.
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.ref }}
 
       - uses: denoland/setup-deno@v2
         with:
