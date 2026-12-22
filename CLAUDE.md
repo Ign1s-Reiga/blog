@@ -73,6 +73,7 @@ Routes live in `src/routes/` and are picked up automatically by Fresh's filesyst
 - `_app.tsx` — root HTML shell, wraps every page, includes `Header`
 - `_error.tsx` — error/404 page
 - `index.tsx`, `about.tsx`, `posts/index.tsx`, `posts/[slug].tsx`, `series/[slug].tsx` — the site's pages; there are no API routes, since writes are owned by an external CMS
+- `sitemap.xml.ts` — `/sitemap.xml`, a handler-only route that lists the pages above from D1 on each request (`listSitemapEntries` in `src/lib/posts.ts`)
 
 Use helpers from `src/utils.ts` (`define.page`, `define.handlers`, etc.) for type-safe page/handler definitions. The `State` interface (also in `utils.ts`) carries per-request shared data: the Workers `env` and the `head` metadata (title, Open Graph) that `_app.tsx` renders.
 
